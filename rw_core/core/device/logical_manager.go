@@ -149,7 +149,7 @@ func (ldMgr *LogicalManager) createLogicalDevice(ctx context.Context, device *vo
 	// in the Device model.  May need to be moved out.
 	id := utils.CreateLogicalDeviceID()
 	sn := strings.ReplaceAll(device.MacAddress, ":", "")
-	if id == "" {
+	if sn == "" {
 		logger.Errorw(ctx, "mac-address-not-set", log.Fields{"device-id": device.Id, "serial-number": sn})
 		return nil, errors.New("mac-address-not-set")
 	}
