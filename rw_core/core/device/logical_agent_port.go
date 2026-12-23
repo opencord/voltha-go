@@ -19,6 +19,7 @@ package device
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 
 	port "github.com/opencord/voltha-go/rw_core/core/device/logical_port"
@@ -54,7 +55,7 @@ func (agent *LogicalAgent) updateLogicalPort(ctx context.Context, device *voltha
 			return err
 		}
 	case voltha.Port_ETHERNET_UNI:
-		if err := agent.addUNILogicalPort(ctx, device.Id, device.AdminState, device.OperStatus, devicePorts, port); err != nil {
+		if err := agent.addUNILogicalPort(ctx, device, devicePorts, port, false); err != nil {
 			return err
 		}
 	case voltha.Port_PON_OLT:
@@ -112,7 +113,7 @@ func (agent *LogicalAgent) setupLogicalPorts(ctx context.Context) error {
 				return
 			}
 
-			if err = agent.setupUNILogicalPorts(ctx, child, childPorts); err != nil {
+			if err = agent.setupUNILogicalPorts(ctx, child, childPorts, true); err != nil {
 				logger.Error(ctx, "setting-up-uni-ports-failed", log.Fields{"device-id": child.Id})
 				response.Error(status.Errorf(codes.Internal, "UNI-ports-setup-failed: %s", child.Id))
 			}
@@ -169,6 +170,16 @@ func (agent *LogicalAgent) updatePortState(ctx context.Context, portNo uint32, o
 	return nil
 }
 
+// uniPortName converts the adapter's "<serial>-<uni>" name to "<serial>-<pon-intf>-<uni>"
+func uniPortName(device *voltha.Device, name string) string {
+	ponPrefix := fmt.Sprintf("%s-%d-", device.SerialNumber, device.GetProxyAddress().GetChannelId())
+	if strings.HasPrefix(name, ponPrefix) {
+		return name
+	}
+	uniSuffix := strings.TrimPrefix(name, device.SerialNumber+"-")
+	return fmt.Sprintf("%s-%d-%s", device.SerialNumber, device.GetProxyAddress().GetChannelId(), uniSuffix)
+}
+
 func clonePortSetState(oldPort *voltha.LogicalPort, state voltha.OperStatus_Types) *voltha.LogicalPort {
 	newPort := proto.Clone(oldPort).(*voltha.LogicalPort) // only clone the struct(s) that will be changed
 	if oldPort.OfpPort == nil {
@@ -188,14 +199,14 @@ func clonePortSetState(oldPort *voltha.LogicalPort, state voltha.OperStatus_Type
 }
 
 // setupUNILogicalPorts creates a UNI port on the logical device that represents a child UNI interface
-func (agent *LogicalAgent) setupUNILogicalPorts(ctx context.Context, childDevice *voltha.Device, childDevicePorts map[uint32]*voltha.Port) error {
+func (agent *LogicalAgent) setupUNILogicalPorts(ctx context.Context, childDevice *voltha.Device, childDevicePorts map[uint32]*voltha.Port, useLegacyUniPortName bool) error {
 
 	// Build the logical device based on information retrieved from the device adapter
 	var err error
 	// Get UNI port number
 	for _, port := range childDevicePorts {
 		if port.Type == voltha.Port_ETHERNET_UNI {
-			if err = agent.addUNILogicalPort(ctx, childDevice.Id, childDevice.AdminState, childDevice.OperStatus, childDevicePorts, port); err != nil {
+			if err = agent.addUNILogicalPort(ctx, childDevice, childDevicePorts, port, useLegacyUniPortName); err != nil {
 				logger.Errorw(ctx, "error-adding-uni-port", log.Fields{"error": err})
 			}
 		}
@@ -361,15 +372,19 @@ func (agent *LogicalAgent) addNNILogicalPort(ctx context.Context, deviceID strin
 // added and an error in case a valid error is encountered. If the port was successfully added it will return
 // (true, nil).   If the device is not in the correct state it will return (false, nil) as this is a valid
 // scenario. This also applies to the case where the port was already added.
-func (agent *LogicalAgent) addUNILogicalPort(ctx context.Context, deviceID string, deviceAdminState voltha.AdminState_Types, deviceOperStatus voltha.OperStatus_Types, devicePorts map[uint32]*voltha.Port, port *voltha.Port) error {
+func (agent *LogicalAgent) addUNILogicalPort(ctx context.Context, device *voltha.Device, devicePorts map[uint32]*voltha.Port, port *voltha.Port, useLegacyUniPortName bool) error {
+	deviceID := device.Id
 	logger.Debugw(ctx, "add-uni-logical-port", log.Fields{"port": port, "device-id": deviceID})
-	if deviceAdminState != voltha.AdminState_ENABLED || deviceOperStatus != voltha.OperStatus_ACTIVE {
-		logger.Warnw(ctx, "device-not-ready", log.Fields{"device-id": deviceID, "admin": deviceAdminState, "oper": deviceOperStatus})
+	if device.AdminState != voltha.AdminState_ENABLED || device.OperStatus != voltha.OperStatus_ACTIVE {
+		logger.Warnw(ctx, "device-not-ready", log.Fields{"device-id": deviceID, "admin": device.AdminState, "oper": device.OperStatus})
 		return nil
 	}
 	ofpPort := proto.Clone(port.OfpPort).(*ofp.OfpPort)
 	ofpPort.HwAddr = append([]uint32{}, port.OfpPort.HwAddr...)
 	ofpPort.PortNo = port.PortNo
+	if agent.deviceMgr.config.UniPortNameIncludePonId && !useLegacyUniPortName {
+		ofpPort.Name = uniPortName(device, ofpPort.Name)
+	}
 	uniPort := &voltha.LogicalPort{
 		RootPort:     false,
 		DeviceId:     deviceID,
@@ -423,7 +438,7 @@ func (agent *LogicalAgent) checkAndUpdateLogicalPort(ctx context.Context, portNo
 			return nil, status.Errorf(codes.Internal, "failed-to-create-logical-NNI-port: %s", err)
 		}
 	case voltha.Port_ETHERNET_UNI:
-		if err = agent.addUNILogicalPort(ctx, deviceID, deviceagent.device.AdminState, deviceagent.device.OperStatus, deviceagent.listDevicePorts(), port); err != nil {
+		if err = agent.addUNILogicalPort(ctx, deviceagent.device, deviceagent.listDevicePorts(), port, false); err != nil {
 			logger.Errorw(ctx, "error-adding-uni-port", log.Fields{"error": err})
 			return nil, status.Errorf(codes.Internal, "failed-to-create-logical-UNI-port: %s", err)
 		}
