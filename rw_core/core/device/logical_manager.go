@@ -449,7 +449,7 @@ func (ldMgr *LogicalManager) setupUNILogicalPorts(ctx context.Context, childDevi
 	}
 
 	if agent := ldMgr.getLogicalDeviceAgent(ctx, logDeviceID); agent != nil {
-		if err := agent.setupUNILogicalPorts(ctx, childDevice, childDevicePorts); err != nil {
+		if err := agent.setupUNILogicalPorts(ctx, childDevice, childDevicePorts, false); err != nil {
 			return err
 		}
 	}

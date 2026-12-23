@@ -65,6 +65,7 @@ type RWCoreFlags struct {
 	DisplayVersionOnly          bool
 	TraceEnabled                bool
 	LogCorrelationEnabled       bool
+	UniPortNameIncludePonId     bool
 	ProducerRetryMax            int
 	MetadataRetryMax            int
 }
@@ -193,6 +194,11 @@ func (cf *RWCoreFlags) ParseCommandArguments(args []string) {
 		"log_correlation_enabled",
 		true,
 		"Whether to enrich log statements with fields denoting operation being executed for achieving correlation?")
+
+	fs.BoolVar(&cf.UniPortNameIncludePonId,
+		"uni_port_name_include_pon_id",
+		false,
+		"Include the PON interface ID in UNI port names")
 
 	fs.StringVar(&cf.VolthaStackID,
 		"stack_id",
